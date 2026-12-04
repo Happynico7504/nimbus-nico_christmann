@@ -21,3 +21,4 @@ place nim       0004013000002C02
 place ns        0004013000008002   # update titles for any unique id (Revivetendo eShop apps)
 place miiverse  000400300000BE02   # any region's Miiverse dump works
 place mint      000400300000D602   # EUR eShop applet (offsets were derived from the EUR build)
+place center    0004000E00153600   # Badge Arcade update, EUR/JPN (offsets derived from this build)

@@ -1,6 +1,6 @@
-.PHONY: all clean act friends http miiverse ssl socket nim mint ns
+.PHONY: all clean act friends http miiverse ssl socket nim mint ns center
 
-all: act friends http miiverse ssl socket nim mint ns
+all: act friends http miiverse ssl socket nim mint ns center
 
 act:
 	@make -C act
@@ -29,6 +29,9 @@ mint:
 ns:
 	@make -C ns
 
+center:
+	@make -C center
+
 clean:
 	@make -C act clean
 	@make -C friends clean
@@ -39,3 +42,4 @@ clean:
 	@make -C nim clean
 	@make -C mint clean
 	@make -C ns clean
+	@make -C center clean

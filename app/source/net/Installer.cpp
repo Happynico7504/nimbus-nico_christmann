@@ -33,6 +33,9 @@ const Entry kEntries[] = {
 	{"000400300000CE02.ips", "/luma/titles/000400300000CE02", "/luma/titles/000400300000CE02/code.ips"},
 	{"000400300000D602.ips", "/luma/titles/000400300000D602", "/luma/titles/000400300000D602/code.ips"},
 	{"000400300000C602.ips", "/luma/titles/000400300000C602", "/luma/titles/000400300000C602/code.ips"},
+	// Badge Arcade (CENTER) update titles: PrizeCollectionMgr null-comparator crash fix
+	{"0004000E00153600.ips", "/luma/titles/0004000E00153600", "/luma/titles/0004000E00153600/code.ips"},
+	{"0004000E00153500.ips", "/luma/titles/0004000E00153500", "/luma/titles/0004000E00153500/code.ips"},
 	// plugin + certificate
 	{"nimbus.3gx", "/luma/plugins", "/luma/plugins/nimbus.3gx"},
 	{"juxt-prod.pem", "/3ds", "/3ds/juxt-prod.pem"},

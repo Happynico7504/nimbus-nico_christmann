@@ -104,7 +104,7 @@ int main(int argc, char** argv) {
 			CHECK(ok, ("CI zip extracts: " + err).c_str());
 			int known = 0;
 			for (const auto& k : Installer::knownFiles()) if (s.files.count(k)) known++;
-			CHECK(known == (int)Installer::knownFiles().size() && s.files.size() == Installer::knownFiles().size(), "CI zip holds exactly the files the installer knows (all 15)");
+			CHECK(known == (int)Installer::knownFiles().size() && s.files.size() == Installer::knownFiles().size(), "CI zip holds exactly the files the installer knows (all 17)");
 			CHECK(s.files["nimbus.3gx"].size() > 500000, "CI zip: plugin present");
 		}
 	}

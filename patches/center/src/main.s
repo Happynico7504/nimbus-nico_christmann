@@ -53,4 +53,28 @@
   ; got_b:
   .byte 0x1c, 0x48, 0xfc, 0xea   ; b 0x2e9a54
 
+; Second instance of the same underlying defect, hit during the "updating data"
+; step (not the sort above): FUN_002f1c88's item-filter loop enumerates the
+; same this+0x64 list and unconditionally dereferences item->+8->+4 to compute
+; a filter key, with no null check - confirmed against a real crash dump after
+; the comparator fix above actually started working (FAR=0x4, PC=0x2f1f98,
+; R1=0, LR=0x2f1d34 - previously this reportedly manifested as an infinite
+; hang instead of a crash, apparently because some Luma versions turn certain
+; hangs into this same crash). The loop already treats a filter-function
+; return of nonzero as "reject this item, try the next index" (b 0x2f2198) -
+; when the sub-record pointer is null, take that same reject path instead of
+; dereferencing it or calling the filter function at all.
+.org 0x2f1f98
+  .byte 0x90, 0x96, 0x03, 0xea   ; b 0x3d79e0
+
+.org 0x3d79e0
+  .byte 0x00, 0x00, 0x51, 0xe3   ; cmp r1, #0
+  .byte 0x01, 0x00, 0x00, 0x0a   ; beq do_reject
+  .byte 0x04, 0x10, 0x91, 0xe5   ; ldr r1, [r1, #4]
+  .byte 0x00, 0x00, 0x00, 0xea   ; b rejoin
+  ; do_reject:
+  .byte 0xe8, 0x69, 0xfc, 0xea   ; b 0x2f2198
+  ; rejoin:
+  .byte 0x68, 0x69, 0xfc, 0xea   ; b 0x2f1f9c
+
 .close

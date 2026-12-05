@@ -33,9 +33,13 @@ const Entry kEntries[] = {
 	{"000400300000CE02.ips", "/luma/titles/000400300000CE02", "/luma/titles/000400300000CE02/code.ips"},
 	{"000400300000D602.ips", "/luma/titles/000400300000D602", "/luma/titles/000400300000D602/code.ips"},
 	{"000400300000C602.ips", "/luma/titles/000400300000C602", "/luma/titles/000400300000C602/code.ips"},
-	// Badge Arcade (CENTER) update titles: PrizeCollectionMgr null-comparator crash fix
-	{"0004000E00153600.ips", "/luma/titles/0004000E00153600", "/luma/titles/0004000E00153600/code.ips"},
-	{"0004000E00153500.ips", "/luma/titles/0004000E00153500", "/luma/titles/0004000E00153500/code.ips"},
+	// Badge Arcade (CENTER) PrizeCollectionMgr null-comparator crash fix. The .ips asset is named after the
+	// Update container title ID (0004000E...) because that's what the dump/build was sourced from, but every
+	// real crash dump's "Current process" field reports the base Application title ID (0004000000...) - Luma's
+	// LayeredFS game patching matches against that process ID, not the Update container's, so the patch must be
+	// installed under the base ID's /luma/titles/ folder or it is silently never found/applied.
+	{"0004000E00153600.ips", "/luma/titles/0004000000153600", "/luma/titles/0004000000153600/code.ips"},
+	{"0004000E00153500.ips", "/luma/titles/0004000000153500", "/luma/titles/0004000000153500/code.ips"},
 	// plugin + certificate
 	{"nimbus.3gx", "/luma/plugins", "/luma/plugins/nimbus.3gx"},
 	{"juxt-prod.pem", "/3ds", "/3ds/juxt-prod.pem"},

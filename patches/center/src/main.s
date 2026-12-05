@@ -77,4 +77,28 @@
   ; rejoin:
   .byte 0x68, 0x69, 0xfc, 0xea   ; b 0x2f1f9c
 
+; Third instance of the same underlying defect, hit entering the Crane Hall
+; (not the sort or the "updating data" filter loop above): FUN_002c92d8, a
+; visitor that dispatches to several optional sub-object fields on an item
+; (this+0x3c/+0x48/+0x54/+0x60, each already null-checked before its virtual
+; call), finally calls a virtual method through *(item+8) with NO null check
+; - unlike the other four fields. Confirmed against a real crash dump
+; (FAR=0x0, PC=0x2c9364, R0=0, LR=0x2c9354) - the dereferenced pointer here is
+; the sub-record pointer itself (not +4 of it), so it crashes on offset 0.
+; Treat a null sub-record the same way the other four optional fields are
+; already treated: skip the virtual call entirely and fall through.
+.org 0x2c9364
+  .byte 0xa5, 0x39, 0x04, 0xea   ; b 0x3d7a00
+
+.org 0x3d7a00
+  .byte 0x00, 0x00, 0x50, 0xe3   ; cmp r0, #0
+  .byte 0x02, 0x00, 0x00, 0x0a   ; beq do_skip
+  .byte 0x00, 0x10, 0x90, 0xe5   ; ldr r1, [r0]
+  .byte 0x00, 0x20, 0x91, 0xe5   ; ldr r2, [r1]
+  .byte 0x00, 0x00, 0x00, 0xea   ; b rejoin
+  ; do_skip:
+  .byte 0x56, 0xc6, 0xfb, 0xea   ; b 0x2c9374
+  ; rejoin:
+  .byte 0x52, 0xc6, 0xfb, 0xea   ; b 0x2c9368
+
 .close

@@ -101,4 +101,27 @@
   ; rejoin:
   .byte 0x52, 0xc6, 0xfb, 0xea   ; b 0x2c9368
 
+; Fourth instance of the same underlying defect, hit "after completing a run"
+; (crane game result, likely a prize-ownership/sort check): a binary search
+; over the same this+0x64 list computes its comparison key the exact same way
+; as the original startup-sort comparator (*(int*)(*(int*)(item+8)+4)), with
+; no null check. Confirmed against a real crash dump: FAR=0x4, PC=0x258c28,
+; LR=0x2e2754 - the LR lands inside a *different* caller than any of the
+; previous three fixes, confirming this is genuinely a separate consumer, not
+; a duplicate report of one already fixed. Same treatment as the original
+; comparator fix: a missing sub-record's key is treated as 0 instead of being
+; dereferenced.
+.org 0x258c28
+  .byte 0x7c, 0xfb, 0x05, 0xea   ; b 0x3d7a20
+
+.org 0x3d7a20
+  .byte 0x00, 0x00, 0x58, 0xe3   ; cmp r8, #0
+  .byte 0x01, 0x00, 0x00, 0x0a   ; beq null_case
+  .byte 0x04, 0x80, 0x98, 0xe5   ; ldr r8, [r8, #4]
+  .byte 0x00, 0x00, 0x00, 0xea   ; b rejoin
+  ; null_case:
+  .byte 0x00, 0x80, 0xa0, 0xe3   ; mov r8, #0
+  ; rejoin:
+  .byte 0x7c, 0x04, 0xfa, 0xea   ; b 0x258c2c
+
 .close

@@ -62,3 +62,39 @@ file_input_setup_count_check equ 0x138CB0
 
 .org file_input_setup_count_check
 	nop
+
+// EXPERIMENTAL / TEMPORARY TEST - not a real fix, to be reverted once the
+// real file-input flow is wired up.
+//
+// 0x21a030 is a generic "launch applet by case index" dispatcher that
+// already exists in OLV's own code: it reads a one-byte selector from
+// [ctx+8] and launches a specific library applet. Case 1 (selector=1)
+// launches APPID_SOFTWARE_KEYBOARD (0x401) - OLV's existing, working swkbd
+// feature goes through exactly this path. Case 2 (selector=2) launches
+// APPID_PNOTE_AP (0x404), the SD card photo-selector applet the System
+// Browser uses for <input type="file">- this case is fully wired already,
+// just never called from anywhere in OLV's own UI.
+//
+// Case 2's own handler chain (0x15b33c -> 0x16a0f4) hardcodes its own
+// parameters internally and never touches the context pointer beyond the
+// selector byte the dispatcher itself reads, so the context here only
+// needs that one byte set; everything else is unused scratch space.
+//
+// Hijacking viewer_resetOnCloseCallback's native implementation (0x20fac4)
+// for this test instead of memo_open - this bridge function is callable
+// directly as cave.viewer_resetOnCloseCallback() from any page's JS (it
+// doesn't need a real UI button), and isn't part of any feature we need
+// to keep working during this test, unlike memo_open/painting.
+viewer_reset_on_close_callback_native_impl equ 0x20FAC4
+applet_launch_dispatch equ 0x21A030
+
+.org viewer_reset_on_close_callback_native_impl
+	push {r4, lr}
+	sub sp, sp, #16
+	mov r0, #2
+	strb r0, [sp, #8]
+	mov r0, sp
+	bl applet_launch_dispatch
+	add sp, sp, #16
+	pop {r4, pc}
+	nop

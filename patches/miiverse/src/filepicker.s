@@ -80,14 +80,15 @@ file_input_setup_count_check equ 0x138CB0
 // selector byte the dispatcher itself reads, so the context here only
 // needs that one byte set; everything else is unused scratch space.
 //
-// Hijacking memo_open's native implementation (0x20fdfc) for this test
-// since it's already wired to a real, reachable button (the paint/memo
-// feature) - tapping that button will call this instead of opening
-// painting, for this test only.
-memo_open_native_impl equ 0x20FDFC
+// Hijacking viewer_resetOnCloseCallback's native implementation (0x20fac4)
+// for this test instead of memo_open - this bridge function is callable
+// directly as cave.viewer_resetOnCloseCallback() from any page's JS (it
+// doesn't need a real UI button), and isn't part of any feature we need
+// to keep working during this test, unlike memo_open/painting.
+viewer_reset_on_close_callback_native_impl equ 0x20FAC4
 applet_launch_dispatch equ 0x21A030
 
-.org memo_open_native_impl
+.org viewer_reset_on_close_callback_native_impl
 	push {r4, lr}
 	sub sp, sp, #16
 	mov r0, #2
@@ -96,15 +97,4 @@ applet_launch_dispatch equ 0x21A030
 	bl applet_launch_dispatch
 	add sp, sp, #16
 	pop {r4, pc}
-	nop
-	nop
-	nop
-	nop
-	nop
-	nop
-	nop
-	nop
-	nop
-	nop
-	nop
 	nop

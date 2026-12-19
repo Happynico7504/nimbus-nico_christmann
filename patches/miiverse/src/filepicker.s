@@ -35,3 +35,30 @@ file_input_setup_disabled_check equ 0x138BD0
 
 .org file_input_setup_disabled_check
 	nop
+
+// Still nothing on real hardware with the above two patches alone - the same
+// 0x138bb8 function has three more early-exit checks before it ever reaches
+// the code that actually sets the this+83 "enabled" flag:
+//   0x138c8c - guards on 0x143b0c's result, which reads a byte at [event+8]
+//              (looks like an "is this a trusted/real user gesture" flag)
+//              and, if that's unset, falls back to a real-time-clock-based
+//              rate check - plausible that this only ever passes during an
+//              actual click, not at the page-parse time this whole function
+//              runs at, which would make it an unconditional bail here.
+//   0x138ca0 - bails if a count/length read from this+152 exceeds 8192.
+//   0x138cb0 - bails if a value 0x249e70 computes is under 4.
+// None of these are understood anywhere near as precisely as the ChromeClient
+// check - removing them is a shot in the dark to narrow down which one (if
+// any) is the real remaining blocker, not a confirmed fix.
+file_input_setup_trusted_check equ 0x138C8C
+file_input_setup_size_check equ 0x138CA0
+file_input_setup_count_check equ 0x138CB0
+
+.org file_input_setup_trusted_check
+	nop
+
+.org file_input_setup_size_check
+	nop
+
+.org file_input_setup_count_check
+	nop

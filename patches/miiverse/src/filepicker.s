@@ -20,3 +20,18 @@ always_true_stub equ 0x1637BC
 
 .org chrome_client_impl_vtable_slot12
 	.word always_true_stub
+
+// The ChromeClientImpl patch above wasn't enough on real hardware - there's a
+// second, earlier gate. 0x138bb8 is the handler dispatched specifically for
+// <input type="file"> elements (confirmed via its caller at 0x126da8, a
+// per-element-type switch inside the HTML parser/DOM attach path); it only
+// finishes wiring up file-select support (eventually setting the this+83
+// "enabled" flag some other function checks) if this+80 is already true -
+// otherwise it bails out immediately at this very first check. Removing the
+// early exit forces it to always continue past this gate; this+80's real
+// meaning away isn't confirmed, so this is a hypothesis to test, not a
+// verified fix like the ChromeClient one above.
+file_input_setup_disabled_check equ 0x138BD0
+
+.org file_input_setup_disabled_check
+	nop

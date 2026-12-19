@@ -66,19 +66,33 @@ file_input_setup_count_check equ 0x138CB0
 // EXPERIMENTAL / TEMPORARY TEST - not a real fix, to be reverted once the
 // real file-input flow is wired up.
 //
-// 0x21a030 is a generic "launch applet by case index" dispatcher that
-// already exists in OLV's own code: it reads a one-byte selector from
-// [ctx+8] and launches a specific library applet. Case 1 (selector=1)
-// launches APPID_SOFTWARE_KEYBOARD (0x401) - OLV's existing, working swkbd
-// feature goes through exactly this path. Case 2 (selector=2) launches
-// APPID_PNOTE_AP (0x404), the SD card photo-selector applet the System
-// Browser uses for <input type="file">- this case is fully wired already,
-// just never called from anywhere in OLV's own UI.
+// Earlier attempt (now superseded) called 0x21a030, a generic "launch
+// applet by case index" dispatcher, whose case 2 launches APPID_PNOTE_AP
+// (0x404). That got far enough to create the PNOTE_AP process, but its
+// overlay never appeared and input froze - because that dispatcher chain
+// only does PreloadLibraryApplet (APT cmd 0x16, which loads/creates the
+// applet process) plus a wait-for-registered poll (GetAppletInfo, APT cmd
+// 0x06). It never calls StartLibraryApplet (APT cmd 0x1E, confirmed at
+// 0x16afb4 by its own literal IPC header 0x001e0084) - the call that
+// actually hands the applet its parameters and transfers control/GPU
+// rights to it. Without that, the freshly-loaded process just sits there.
 //
-// Case 2's own handler chain (0x15b33c -> 0x16a0f4) hardcodes its own
-// parameters internally and never touches the context pointer beyond the
-// selector byte the dispatcher itself reads, so the context here only
-// needs that one byte set; everything else is unused scratch space.
+// 0x16b6dc is OLV's own existing, generic retry-wrapped StartLibraryApplet
+// call specifically for APPID_PNOTE_AP (0x404): confirmed via its own
+// literal pool and by tracing its only caller (0x13ec78, inside some other
+// never-reached UI flow) through to a genuine StartLibraryApplet(0x404,
+// paramPtr, 0x920, handle) call at 0x16b718. It takes one argument: a
+// pointer to an 0x920 (2336) byte parameter buffer, which it passes
+// straight through. The buffer's real field layout isn't understood -
+// this test zero-fills it and hopes zeroed/default fields are acceptable,
+// to see whether the applet at least renders anything now.
+//
+// The zero+call code needs more room (0x920-byte stack buffer, a zero
+// loop, the call) than fits in viewer_resetOnCloseCallback's own 36-byte
+// slot, so it lives in the same kind of free, zero-filled cave this
+// project's mount hooks already use (see mounting.s) - here at 0x3f8000,
+// confirmed all-zero/unused in the pristine binary. The hijacked slot
+// itself just becomes a thin trampoline into that cave.
 //
 // Hijacking viewer_resetOnCloseCallback's native implementation (0x20fac4)
 // for this test instead of memo_open - this bridge function is callable
@@ -86,15 +100,34 @@ file_input_setup_count_check equ 0x138CB0
 // doesn't need a real UI button), and isn't part of any feature we need
 // to keep working during this test, unlike memo_open/painting.
 viewer_reset_on_close_callback_native_impl equ 0x20FAC4
-applet_launch_dispatch equ 0x21A030
+start_pnote_applet_with_params equ 0x16B6DC
+pnote_param_buffer_size equ 0x920
+pnote_launch_cave equ 0x3F8000
+
+.org pnote_launch_cave
+pnote_launch_helper:
+	push {r4, lr}
+	sub sp, sp, #pnote_param_buffer_size
+	mov r4, sp
+	mov r0, r4
+	mov r1, #0
+	mov r2, #pnote_param_buffer_size
+zero_param_buffer_loop:
+	str r1, [r0], #4
+	subs r2, r2, #4
+	bne zero_param_buffer_loop
+	mov r0, r4
+	bl start_pnote_applet_with_params
+	add sp, sp, #pnote_param_buffer_size
+	pop {r4, pc}
 
 .org viewer_reset_on_close_callback_native_impl
 	push {r4, lr}
-	sub sp, sp, #16
-	mov r0, #2
-	strb r0, [sp, #8]
-	mov r0, sp
-	bl applet_launch_dispatch
-	add sp, sp, #16
+	bl pnote_launch_helper
 	pop {r4, pc}
+	nop
+	nop
+	nop
+	nop
+	nop
 	nop

@@ -17,8 +17,13 @@ SOCKET_TITLE_ID     := 0004013000002E02
 SSL_TITLE_ID        := 0004013000002F02
 NIM_TITLE_ID        := 0004013000002C02
 NS_TITLE_ID         := 0004013000008002
-MINT_TITLE_ID_EUR   := 000400300000CE02
-MINT_TITLE_ID_USA   := 000400300000D602
+# mint (eShop applet) title IDs per https://www.3dbrew.org/wiki/Title_list :
+# JPN C602, USA CE02, EUR D602. (These were previously labelled with USA and
+# EUR swapped; harmless, since the same patch is installed for all three IDs,
+# but not to be trusted for anything region-specific. Not yet re-confirmed
+# against a real EUR console's process list.)
+MINT_TITLE_ID_EUR   := 000400300000D602
+MINT_TITLE_ID_USA   := 000400300000CE02
 MINT_TITLE_ID_JPN   := 000400300000C602
 MIIVERSE_ID_JPN     := 000400300000BC02
 MIIVERSE_ID_USA     := 000400300000BD02

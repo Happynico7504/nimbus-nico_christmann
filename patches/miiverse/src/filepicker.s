@@ -180,26 +180,69 @@ zero_param_buffer_loop:
 	add sp, sp, #pnote_param_buffer_size
 	pop {r4, pc}
 
-// Our cave hook runs on a freshly-spawned worker thread created just to
-// service this JS-bridge call (confirmed live via GDB: TID far outside the
-// range of any of OLV's own pre-existing threads), at priority 31 - the
-// LOWEST priority of every thread in the whole process (OLV's own threads
-// range 24-30). Spider's equivalent launch runs inline on its own main/UI
-// thread at normal priority, never on a disposable low-priority worker.
-// Confirmed live (SetThreadPriority, SVC 0x0C, is allowed for OLV - r0
-// returned 0) that boosting our own thread's priority before doing
-// anything else is possible; this brings it in line with OLV's own
-// worker-thread priorities (most sit at 26-27, same tier as PNOTE_AP's
-// own ExHeader priority of 27) instead of sitting dead last.
-cur_thread_handle equ 0xFFFF8000
+// Boosting our cave hook's own thread priority (previous attempt) didn't
+// meaningfully fix the dies-after-5s symptom, so starvation wasn't the
+// whole story. Bigger structural difference found by RE'ing OLV's own
+// real file-chooser code paths (ChromeClient's real "is enabled" check
+// at 0x1d4e14, its one real caller chain 0x1c1240->0x1c11e8->0x1c113c,
+// and the "capture" variant 0x15ce10->0x1d4d44->0x1f524c): every one of
+// them bottoms out in pure debug-logging scaffolding, never a real
+// platform launch call. Nintendo appears to have never finished file-
+// chooser support for OLV specifically (Spider, the full system browser,
+// got the real implementation) - there's no dormant "real" flow here to
+// restore, only logging stubs around where it would have plugged in.
+//
+// Given that, the next best thing to Spider's own architecture (SetRequest
+// deferred to a per-frame tick, running on ITS OWN real main thread) is to
+// defer OUR launch the same way: set a flag from the JS-bridge trigger,
+// and have OLV's own real, persistent APT-servicing thread (0x17b4a0,
+// confirmed via its own internal loop-back branch at 0x17b7bc->0x17b4cc)
+// check it once per iteration and do the real launch itself. That gets
+// us Spider's actual threading/priority properties (a genuine, always-
+// running OLV thread, not a disposable JS-bridge worker) without having
+// to reverse-engineer a whole dormant object layout that doesn't exist.
+//
+// 0x17b7a0 is a nop immediately before that loop's tail check
+// (0x17b7b4: ldrb r0,[r4]; cmp r0,#0; beq 0x17b4cc) - replacing it with a
+// plain `bl` doesn't change control flow at all (r0 gets overwritten
+// immediately after regardless; r4/r5/r6 are the only other
+// callee-relevant registers live here, and our checker saves/restores
+// r4 itself and never touches r5/r6).
+pnote_main_loop_hook_point equ 0x17B7A0
+//
+// 69 confirmed-zero bytes free right after der_cert's 779 bytes, same
+// page as the mount-hooks cave (so same RWX permissions) - room for a
+// flag byte plus a small checker function.
+pnote_extra_cave equ 0x38DFBC
+
+.org pnote_extra_cave
+pnote_launch_pending_flag:
+	.byte 0, 0, 0, 0
+
+pnote_check_and_launch:
+	push {r0, r4, lr}
+	mov r4, #0x380000
+	orr r4, r4, #0xDF00
+	orr r4, r4, #0xBC
+	ldrb r0, [r4]
+	cmp r0, #0
+	beq pnote_check_and_launch_done
+	mov r0, #0
+	strb r0, [r4]
+	bl pnote_launch_helper
+pnote_check_and_launch_done:
+	pop {r0, r4, pc}
+
+.org pnote_main_loop_hook_point
+	bl pnote_check_and_launch
 
 .org viewer_reset_on_close_callback_native_impl
 	push {r4, lr}
-	mov r0, #0x8000
-	sub r0, r0, #0x10000
-	mov r1, #27
-	swi 0x0c
-	bl pnote_launch_helper
+	mov r4, #0x380000
+	orr r4, r4, #0xDF00
+	orr r4, r4, #0xBC
+	mov r0, #1
+	strb r0, [r4]
 	pop {r4, pc}
 	nop
 	nop

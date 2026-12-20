@@ -180,13 +180,26 @@ zero_param_buffer_loop:
 	add sp, sp, #pnote_param_buffer_size
 	pop {r4, pc}
 
+// Our cave hook runs on a freshly-spawned worker thread created just to
+// service this JS-bridge call (confirmed live via GDB: TID far outside the
+// range of any of OLV's own pre-existing threads), at priority 31 - the
+// LOWEST priority of every thread in the whole process (OLV's own threads
+// range 24-30). Spider's equivalent launch runs inline on its own main/UI
+// thread at normal priority, never on a disposable low-priority worker.
+// Confirmed live (SetThreadPriority, SVC 0x0C, is allowed for OLV - r0
+// returned 0) that boosting our own thread's priority before doing
+// anything else is possible; this brings it in line with OLV's own
+// worker-thread priorities (most sit at 26-27, same tier as PNOTE_AP's
+// own ExHeader priority of 27) instead of sitting dead last.
+cur_thread_handle equ 0xFFFF8000
+
 .org viewer_reset_on_close_callback_native_impl
 	push {r4, lr}
+	mov r0, #0x8000
+	sub r0, r0, #0x10000
+	mov r1, #27
+	swi 0x0c
 	bl pnote_launch_helper
 	pop {r4, pc}
-	nop
-	nop
-	nop
-	nop
 	nop
 	nop

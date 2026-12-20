@@ -87,11 +87,20 @@ file_input_setup_count_check equ 0x138CB0
 // this test zero-fills it and hopes zeroed/default fields are acceptable,
 // to see whether the applet at least renders anything now.
 //
-// The zero+call code needs more room (0x920-byte stack buffer, a zero
-// loop, the call) than fits in viewer_resetOnCloseCallback's own 36-byte
-// slot, so it lives in the same kind of free, zero-filled cave this
-// project's mount hooks already use (see mounting.s) - here at 0x3f8000,
-// confirmed all-zero/unused in the pristine binary. The hijacked slot
+// The zero+call code needs more room (stack buffer setup, a zero loop,
+// the call) than fits in viewer_resetOnCloseCallback's own 36-byte slot,
+// so it needs a cave. The first attempt at this used 0x3f8000 - all-zero
+// in the pristine file, but NOT executable at runtime: the very next
+// hardware test crashed with a prefetch abort (IFSR 0xF, ARM permission
+// fault) with PC pointing exactly at that address, confirming it's
+// mapped non-executable (presumably .rodata/.data, not .text) despite
+// being zero-filled bytes in the file - code.bin isn't one uniform RWX
+// blob end to end. Moved instead into the leftover tail of the cave at
+// mount_hooks_address (see mounting.s) that's already proven executable
+// in production (mount/unmount hooks + the AddRootCA call live there),
+// right after certs.s's der_cert DER blob, which only uses 779 of that
+// cave's 1024 zero-filled bytes - comfortably enough room left (0x44
+// bytes) for this ~52-byte helper (13 instructions).  The hijacked slot
 // itself just becomes a thin trampoline into that cave.
 //
 // Hijacking viewer_resetOnCloseCallback's native implementation (0x20fac4)
@@ -102,7 +111,9 @@ file_input_setup_count_check equ 0x138CB0
 viewer_reset_on_close_callback_native_impl equ 0x20FAC4
 start_pnote_applet_with_params equ 0x16B6DC
 pnote_param_buffer_size equ 0x920
-pnote_launch_cave equ 0x3F8000
+// Tail of the der_cert cave (0x38DCB0 + 779 bytes of DER, 4-byte aligned) -
+// confirmed-executable leftover space, not a fresh unverified address.
+pnote_launch_cave equ 0x38DFBC
 
 .org pnote_launch_cave
 pnote_launch_helper:

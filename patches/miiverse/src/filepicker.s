@@ -122,13 +122,28 @@ pnote_param_buffer_init equ 0x17BDAC
 viewer_reset_on_close_callback_native_impl equ 0x20FAC4
 start_pnote_applet_with_params equ 0x16B6DC
 pnote_param_buffer_size equ 0x920
-// Tail of the der_cert cave (0x38DCB0 + 779 bytes of DER, 4-byte aligned) -
-// confirmed-executable leftover space, not a fresh unverified address.
-pnote_launch_cave equ 0x38DFBC
+// PrepareToStartLibraryApplet (used inside start_pnote_applet_with_params,
+// confirmed via its own IPC header -> APT cmd 0x18) never stopped
+// retrying on hardware - a known 3DS quirk: some applets need
+// PreloadLibraryApplet done first, or Prepare just keeps returning busy
+// forever. 0x16a784 is case 2's own "ensure preloaded" poll from the
+// generic dispatcher (0x21a030) used in the very first attempt at this -
+// repeats PreloadLibraryApplet (APT cmd 0x16) until it's done. Call it
+// first, THEN init+launch as before.
+pnote_ensure_preloaded equ 0x16A784
+// Mount hooks (see mounting.s) only use the first 0x2C bytes of their own
+// 0x80-byte cave (0x38DC30-0x38DCB0) - confirmed-executable leftover
+// space right after them, with more headroom than der_cert's own tail
+// (which the added PreloadLibraryApplet call no longer fits in: 18
+// instructions now, 72 bytes).
+pnote_launch_cave equ 0x38DC5C
 
 .org pnote_launch_cave
 pnote_launch_helper:
 	push {r4, lr}
+	mov r0, #0x400
+	add r0, r0, #4
+	bl pnote_ensure_preloaded
 	sub sp, sp, #pnote_param_buffer_size
 	mov r4, sp
 	mov r0, r4

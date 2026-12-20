@@ -32,6 +32,5 @@ der_cert_address equ 0x38DCB0
 
 .include "src/certs.s"
 .include "src/mounting.s"
-.include "src/filepicker.s"
 
 .close

@@ -7,6 +7,7 @@
 
 #include "MainUI.hpp"
 #include "../net/AppUpdate.hpp"
+#include "../net/Battery.hpp"
 #include "../net/CiaInstall.hpp"
 #include "../net/CurlHttp.hpp"
 #include "../net/Fs.hpp"
@@ -23,7 +24,7 @@ constexpr const char* kStatePath = "/3ds/nimbus/state.txt";
 constexpr const char* kCacheRoot = "/3ds/nimbus/cache";
 constexpr const char* kStageDir = "/3ds/nimbus/stage";
 
-enum class Stage { Closed, Page, Trust, Working, Message, Consent };
+enum class Stage { Closed, Page, Trust, Working, Message, Consent, BatteryWait };
 enum class Job { None, Apply, SelfUpdate };
 
 Stage stage = Stage::Closed;
@@ -35,6 +36,17 @@ bool allowUnverifiedRetry = false; // offered only after a certificate problem
 bool unverified = false;           // the user agreed to skip certificate verification for this run
 std::string message;
 std::string trustPending;          // provider id waiting for a trust decision
+
+// Battery gate: block writing patches to the SD card below a minimum charge, since a reboot mid-write
+// (power loss) can leave Luma's own folders half-written. Below the minimum, wait (if charging) rather
+// than refuse outright, so the player doesn't need to remember to come back and retry by hand.
+constexpr int kMinInstallBatteryPct = 25;
+Job pendingJob = Job::None;         // job waiting in Stage::BatteryWait for the battery to come up
+int batteryPct = -1;                // last reading shown on the BatteryWait screen
+bool batteryHaveEta = false;
+double batterySecPerPct = 0.0;      // smoothed estimate from the most recent >=3% rise
+int etaBasePct = -1;
+u64 etaBaseMs = 0;
 
 State state;                       // what is installed / remembered
 Services::Selection sel;           // what the chosen preset will install
@@ -99,6 +111,29 @@ void startWork(Job j) {
 	job = j;
 	workFrames = 0;
 	stage = Stage::Working;
+}
+
+// Gate before any job that downloads or writes patches/updates: refuse below the minimum charge
+// unless the charger is connected, in which case wait here (showing the level and an ETA) until it
+// comes up. Aborts with the same message if the charger is pulled before the install actually starts.
+void beginJob(Job j) {
+	Battery::Status b = Battery::read();
+	if (!b.ok || b.pct >= kMinInstallBatteryPct) {
+		startWork(j);
+		return;
+	}
+	if (!b.charging) {
+		showMessage(std::format(
+			"Battery is at {}%. Please charge to at least {}% before installing patches or app updates.",
+			b.pct, kMinInstallBatteryPct));
+		return;
+	}
+	pendingJob = j;
+	batteryPct = b.pct;
+	batteryHaveEta = false;
+	etaBasePct = b.pct;
+	etaBaseMs = osGetTime();
+	stage = Stage::BatteryWait;
 }
 
 // Third-party providers must be trusted by the user once before anything is downloaded from them.
@@ -297,6 +332,21 @@ void drawWorking() {
 	text("Please wait, this can take a few seconds.\nDo not close the lid.", 8, 130, 0.45f, kGrey, 304.0f);
 }
 
+void drawBatteryWait() {
+	text("Waiting for the battery to charge...", 8, 30, 0.55f, kWhite, 304.0f);
+	text(std::format("Battery: {}%  (need {}%)", batteryPct, kMinInstallBatteryPct), 8, 70, 0.55f, kAccent);
+	if (batteryHaveEta) {
+		int remaining = kMinInstallBatteryPct - batteryPct;
+		int etaMin = std::max(1, (int)(batterySecPerPct * remaining / 60.0));
+		text(std::format("About {} minute{} left", etaMin, etaMin == 1 ? "" : "s"), 8, 100, 0.45f, kGrey);
+	} else {
+		text("Estimating time remaining...", 8, 100, 0.45f, kGrey);
+	}
+	text("Keep the charger connected.\nInstalling starts automatically once the battery is high enough.",
+	     8, 140, 0.42f, kGrey, 304.0f);
+	text("B: cancel", 8, 222, 0.42f, kWhite);
+}
+
 void drawMessage() {
 	text(message, 8, 8, 0.45f, kWhite, 304.0f);
 	text(allowUnverifiedRetry ? "Y: retry without certificate check    B: back" : "B: back", 8, 222, 0.42f, allowUnverifiedRetry ? kWarn : kGrey);
@@ -320,7 +370,7 @@ void setAnalytics(MainStruct* ms, bool on) {
 	}
 	if (state.installed()) {
 		sel = Services::normalized(state.selection);
-		startWork(Job::Apply);
+		beginJob(Job::Apply);
 	} else {
 		showMessage("Analytics is on. RvtA is installed together with the patches (SELECT, then choose a network).");
 	}
@@ -371,12 +421,12 @@ void update(MainStruct* ms, C3D_RenderTarget* top, C3D_RenderTarget* bottom, u32
 			if (kDown & KEY_B) { stage = Stage::Closed; return; }
 			if (kDown & KEY_A) {
 				if (isAppRow(selected)) {
-					startWork(Job::SelfUpdate);
+					beginJob(Job::SelfUpdate);
 				} else if (isAnalyticsRow(selected)) {
 					setAnalytics(ms, !analyticsOn());
 				} else {
 					sel = Services::selectionForPreset(Services::presets()[selected].id);
-					if (!askTrustIfNeeded()) startWork(Job::Apply);
+					if (!askTrustIfNeeded()) beginJob(Job::Apply);
 				}
 			}
 			break;
@@ -391,7 +441,7 @@ void update(MainStruct* ms, C3D_RenderTarget* top, C3D_RenderTarget* bottom, u32
 			if (kDown & KEY_A) {
 				state.trusted.insert(trustPending);
 				saveState();
-				if (!askTrustIfNeeded()) startWork(Job::Apply);
+				if (!askTrustIfNeeded()) beginJob(Job::Apply);
 			}
 			break;
 		}
@@ -399,7 +449,31 @@ void update(MainStruct* ms, C3D_RenderTarget* top, C3D_RenderTarget* bottom, u32
 			if (kDown & KEY_B) stage = Stage::Page;
 			if ((kDown & KEY_Y) && allowUnverifiedRetry) {
 				unverified = true;
-				startWork(retryJob);
+				beginJob(retryJob);
+			}
+			break;
+		}
+		case Stage::BatteryWait: {
+			if (kDown & KEY_B) { stage = Stage::Page; break; }
+			Battery::Status b = Battery::read();
+			if (b.ok) {
+				if (!b.charging) {
+					showMessage(std::format(
+						"Battery is at {}%. Please charge to at least {}% before installing patches or app updates.",
+						b.pct, kMinInstallBatteryPct));
+					break;
+				}
+				if (b.pct >= kMinInstallBatteryPct) { startWork(pendingJob); break; }
+				// Sample the rate over >=3% rises only, so 1%-step noise doesn't make the ETA jump around.
+				if (b.pct - etaBasePct >= 3) {
+					u64 now = osGetTime();
+					double secPerPct = (double)(now - etaBaseMs) / 1000.0 / (double)(b.pct - etaBasePct);
+					batterySecPerPct = batteryHaveEta ? (batterySecPerPct + secPerPct) / 2.0 : secPerPct;
+					batteryHaveEta = true;
+					etaBasePct = b.pct;
+					etaBaseMs = now;
+				}
+				batteryPct = b.pct;
 			}
 			break;
 		}
@@ -419,6 +493,7 @@ void update(MainStruct* ms, C3D_RenderTarget* top, C3D_RenderTarget* bottom, u32
 		case Stage::Working: drawWorking(); break;
 		case Stage::Message: drawMessage(); break;
 		case Stage::Consent: drawConsent(); break;
+		case Stage::BatteryWait: drawBatteryWait(); break;
 		default: break;
 	}
 

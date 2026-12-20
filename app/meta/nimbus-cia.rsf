@@ -149,6 +149,8 @@ AccessControlInfo:
    - gsp::Gpu
    - gsp::Lcd
    - hid:USER
+   - ptm:u
+   - mcu::HWC
 
 
 
@@ -160,6 +162,8 @@ SystemControlInfo:
   # Modules that run services listed above should be included below
   # Maximum 48 dependencies
   # <module name>:<module titleid>
-  Dependency: 
+  Dependency:
     gsp: 0x0004013000001c02
     hid: 0x0004013000001d02
+    ptm: 0x0004013000002202
+    mcu: 0x0004013000001F02

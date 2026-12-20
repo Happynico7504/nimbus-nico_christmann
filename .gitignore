@@ -66,3 +66,6 @@ rvta/rvta.cxi
 rvta/rvta.elf
 rvta/*.lst
 rvta/probe.cxi
+
+# host-side test binary
+app/tests/host_test

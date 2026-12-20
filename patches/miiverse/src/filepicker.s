@@ -210,10 +210,63 @@ zero_param_buffer_loop:
 // r4 itself and never touches r5/r6).
 pnote_main_loop_hook_point equ 0x17B7A0
 //
+// First cut of this (v3.7.0) ran the ENTIRE launch sequence - including
+// pnote_ensure_preloaded/pnote_wait_registered's retry loops - directly
+// on OLV's real APT-servicing thread when the flag was set. Got an ARM11
+// prefetch abort back (PC/LR/SP all garbage - SP pointed into our own
+// code, not a valid stack) consistent with blocking that thread long
+// enough for APT or the kernel to treat it as unresponsive and act
+// against it. Fix: the main-loop hook only ever does a quick flag check;
+// the actual (slow, retrying) launch work now runs on a brand new,
+// dedicated worker thread, keeping the APT thread's own per-iteration
+// cost negligible either way.
+//
 // 69 confirmed-zero bytes free right after der_cert's 779 bytes, same
 // page as the mount-hooks cave (so same RWX permissions) - room for a
-// flag byte plus a small checker function.
+// flag byte plus the small checker function.
 pnote_extra_cave equ 0x38DFBC
+//
+// 1400 confirmed-zero bytes free just before the mount-hooks cave, same
+// page cluster - room for the bigger stack-alloc + thread-spawn code.
+// Reuses OLV's own existing svcControlMemory and svcCreateThread thunks
+// (0x21ab3c / 0x1125bc - both confirmed single-instance, same shape:
+// push{r0,r4}; load 2 stack args into r0/r4; svc; store returned r1 via
+// the saved r0) instead of hand-rolling either SVC's calling convention.
+pnote_thread_spawn_cave equ 0x38DA88
+pnote_control_memory_wrapper equ 0x21AB3C
+pnote_create_thread_wrapper equ 0x1125BC
+pnote_worker_stack_size equ 0x2000
+
+.org pnote_thread_spawn_cave
+pnote_spawn_launch_thread:
+	push {r4, r5, lr}
+	sub sp, sp, #16
+	// svcControlMemory(&sp[0], addr0=0, addr1=0, size=0x2000, op=ALLOC(3), perm=RW(3))
+	mov r0, #3
+	str r0, [sp, #12]
+	mov r0, #3
+	str r0, [sp, #8]
+	mov r3, #pnote_worker_stack_size
+	mov r2, #0
+	mov r1, #0
+	mov r0, sp
+	bl pnote_control_memory_wrapper
+	ldr r5, [sp, #0]
+	add r5, r5, #pnote_worker_stack_size
+	// svcCreateThread(&sp[4], entry=pnote_launch_helper, arg=0, stacktop=r5, priority=24, processor=-2)
+	mvn r0, #1
+	str r0, [sp, #12]
+	mov r0, #24
+	str r0, [sp, #8]
+	mov r3, r5
+	mov r2, #0
+	mov r1, #0x380000
+	orr r1, r1, #0xDC00
+	orr r1, r1, #0x5C
+	add r0, sp, #4
+	bl pnote_create_thread_wrapper
+	add sp, sp, #16
+	pop {r4, r5, pc}
 
 .org pnote_extra_cave
 pnote_launch_pending_flag:
@@ -229,7 +282,7 @@ pnote_check_and_launch:
 	beq pnote_check_and_launch_done
 	mov r0, #0
 	strb r0, [r4]
-	bl pnote_launch_helper
+	bl pnote_spawn_launch_thread
 pnote_check_and_launch_done:
 	pop {r0, r4, pc}
 

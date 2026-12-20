@@ -131,11 +131,28 @@ pnote_param_buffer_size equ 0x920
 // repeats PreloadLibraryApplet (APT cmd 0x16) until it's done. Call it
 // first, THEN init+launch as before.
 pnote_ensure_preloaded equ 0x16A784
+// Still not enough: preloading made it get stuck even earlier (never even
+// creating the process), because start_pnote_applet_with_params (and the
+// real dispatcher's case 2, 0x21a030) were never designed to be called
+// right after a raw Preload - the ORIGINAL (first attempt) case 2 chain
+// is actually two separate waits: 0x15b33c (preload+wait, matches
+// pnote_ensure_preloaded above) THEN UNCONDITIONALLY 0x16a0f4 - a SECOND,
+// different wait that polls GetAppletInfo (APT cmd 0x06, via 0x15aa4c)
+// until specific status bits are set, i.e. "wait until actually
+// registered/ready", not just "wait until loaded". Every version since
+// the first attempt skipped this second wait entirely and jumped straight
+// from Preload to Prepare/Start, which real APT semantics (confirmed via
+// Azahar's HLE AppletManager::PrepareToStartLibraryApplet source: it
+// returns a PERMANENT AlreadyExists-style error, not a transient one,
+// while the slot is still marked "registered" from Preload) suggests is
+// exactly backwards - Prepare needs to run AFTER the applet reports
+// ready, not immediately after Preload returns.
+pnote_wait_registered equ 0x16A0FC
 // Mount hooks (see mounting.s) only use the first 0x2C bytes of their own
 // 0x80-byte cave (0x38DC30-0x38DCB0) - confirmed-executable leftover
-// space right after them, with more headroom than der_cert's own tail
-// (which the added PreloadLibraryApplet call no longer fits in: 18
-// instructions now, 72 bytes).
+// space right after them, with more headroom than der_cert's own tail.
+// Now uses all 84 of those bytes (21 instructions) with this second wait
+// added.
 pnote_launch_cave equ 0x38DC5C
 
 .org pnote_launch_cave
@@ -144,6 +161,9 @@ pnote_launch_helper:
 	mov r0, #0x400
 	add r0, r0, #4
 	bl pnote_ensure_preloaded
+	mov r0, #0x400
+	add r0, r0, #4
+	bl pnote_wait_registered
 	sub sp, sp, #pnote_param_buffer_size
 	mov r4, sp
 	mov r0, r4

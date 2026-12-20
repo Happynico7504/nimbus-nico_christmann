@@ -64,12 +64,21 @@
 ; return of nonzero as "reject this item, try the next index" (b 0x2f2198) -
 ; when the sub-record pointer is null, take that same reject path instead of
 ; dereferencing it or calling the filter function at all.
+;
+; Gap found 2026-12-20: a real crash dump (FAR=0x1fd, PC=0x3d79e8, R1=0x1f9,
+; three identical crash-looped dumps in ~20 minutes on one console) showed
+; the sub-record pointer isn't always a clean NULL here - it can also be a
+; small nonsense value (0x1f9) that isn't a valid pointer either, but that
+; "cmp r1, #0 / beq" doesn't catch, so it fell through to the dereference and
+; faulted on the unmapped low address anyway. Broadened the guard to reject
+; any pointer below 0x1000 (no genuine 3DS heap/static pointer is ever that
+; low) instead of exactly 0, same reject path either way.
 .org 0x2f1f98
   .byte 0x90, 0x96, 0x03, 0xea   ; b 0x3d79e0
 
 .org 0x3d79e0
-  .byte 0x00, 0x00, 0x51, 0xe3   ; cmp r1, #0
-  .byte 0x01, 0x00, 0x00, 0x0a   ; beq do_reject
+  .byte 0x10, 0x0c, 0x51, 0xe3   ; cmp r1, #0x1000
+  .byte 0x01, 0x00, 0x00, 0x3a   ; blo do_reject
   .byte 0x04, 0x10, 0x91, 0xe5   ; ldr r1, [r1, #4]
   .byte 0x00, 0x00, 0x00, 0xea   ; b rejoin
   ; do_reject:

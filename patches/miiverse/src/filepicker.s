@@ -83,9 +83,20 @@ file_input_setup_count_check equ 0x138CB0
 // never-reached UI flow) through to a genuine StartLibraryApplet(0x404,
 // paramPtr, 0x920, handle) call at 0x16b718. It takes one argument: a
 // pointer to an 0x920 (2336) byte parameter buffer, which it passes
-// straight through. The buffer's real field layout isn't understood -
-// this test zero-fills it and hopes zeroed/default fields are acceptable,
-// to see whether the applet at least renders anything now.
+// straight through.
+//
+// The previous attempt zero-filled that buffer and hoped defaults were
+// acceptable - no crash, but the applet never completed. Found the real
+// fix by reverse-engineering the System Browser ("spider"), which launches
+// this exact same applet successfully end to end: it calls a constructor,
+// 0x1ade2c in spider's own code, on the buffer before launching - and
+// that EXACT function (byte-for-byte identical) also exists, unused, in
+// OLV's own binary at 0x17bdac (first found weeks earlier while looking
+// for case 2's handler chain, at the time assumed unrelated/for some other
+// feature - it's not, it really is this buffer's own constructor). Calling
+// it on the zeroed buffer before launching should give PNOTE_AP the setup
+// it's actually expecting instead of all-zero fields.
+pnote_param_buffer_init equ 0x17BDAC
 //
 // The zero+call code needs more room (stack buffer setup, a zero loop,
 // the call) than fits in viewer_resetOnCloseCallback's own 36-byte slot,
@@ -127,6 +138,8 @@ zero_param_buffer_loop:
 	str r1, [r0], #4
 	subs r2, r2, #4
 	bne zero_param_buffer_loop
+	mov r0, r4
+	bl pnote_param_buffer_init
 	mov r0, r4
 	bl start_pnote_applet_with_params
 	add sp, sp, #pnote_param_buffer_size

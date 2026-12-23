@@ -133,4 +133,52 @@
   ; rejoin:
   .byte 0x7c, 0x04, 0xfa, 0xea   ; b 0x258c2c
 
+; Fifth instance found 2026-12-23, confirmed via a real crash dump on the
+; patches-v3.9.1 build (so the first four fixes above are not the cause -
+; genuinely separate consumer, different LR than any of the first four):
+; a shared helper around 0x2f2488 that, after validating an item via a call
+; to FUN_002457a4, still unconditionally dereferences the SAME item+8
+; sub-record pointer at +4 (*(item+8)+4) to build an argument struct for a
+; follow-up call, with no null check. Confirmed: FAR=0x4, PC=0x2f2488, R0=0.
+; Same treatment as the original comparator/binary-search fixes: a missing
+; sub-record's key is treated as 0 instead of being dereferenced.
+.org 0x2f2488
+  .byte 0x70, 0x95, 0x03, 0xea   ; b 0x3d7a50
+
+.org 0x3d7a50
+  .byte 0x00, 0x00, 0x50, 0xe3   ; cmp r0, #0
+  .byte 0x01, 0x00, 0x00, 0x0a   ; beq null_case
+  .byte 0x04, 0x30, 0x90, 0xe5   ; ldr r3, [r0, #4]
+  .byte 0x8a, 0x6a, 0xfc, 0xea   ; b rejoin
+  ; null_case:
+  .byte 0x00, 0x30, 0xa0, 0xe3   ; mov r3, #0
+  ; rejoin:
+  .byte 0x88, 0x6a, 0xfc, 0xea   ; b 0x2f248c
+
+; Sixth instance found 2026-12-23, a DIFFERENT defect exposed only once the
+; patches-v3.9.1 broadened guard (site #2) started correctly rejecting a bad
+; item instead of crashing on it immediately: the filter loop's "accepted
+; item" processing path (FUN_002f1c88, past the reject branch) calls a
+; shared helper at 0x263888 (7 call sites total in the binary) as
+; FUN_00263888(item->+0x1c, 1); that helper unconditionally dereferences its
+; first argument at +0xc as its very first instruction, with no null check -
+; a different sub-field (item+0x1c) than any of the first five fixes, not
+; item+8. Confirmed: FAR=0xc, PC=0x263888, R0=0 (the dereferenced arg0).
+; Patched at the shared helper's single entry point (covers all 7 call
+; sites at once, safer than patching each one) rather than at a call site:
+; null-check r0 before the dereference, substitute 0 on null, same as the
+; other fixes' philosophy of treating a missing sub-record as absent.
+.org 0x263888
+  .byte 0x6a, 0xd0, 0x05, 0xea   ; b 0x3d7a38
+
+.org 0x3d7a38
+  .byte 0x00, 0x00, 0x50, 0xe3   ; cmp r0, #0
+  .byte 0x01, 0x00, 0x00, 0x0a   ; beq null_case
+  .byte 0x0c, 0x00, 0x90, 0xe5   ; ldr r0, [r0, #0xc]
+  .byte 0x90, 0x2f, 0xfa, 0xea   ; b rejoin
+  ; null_case:
+  .byte 0x00, 0x00, 0xa0, 0xe3   ; mov r0, #0
+  ; rejoin:
+  .byte 0x8e, 0x2f, 0xfa, 0xea   ; b 0x26388c
+
 .close
